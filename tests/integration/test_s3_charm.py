@@ -47,11 +47,17 @@ def test_build_and_deploy(juju: jubilant.Juju, charm: str, application_charm: st
         lambda status: (
             len(status.apps[S3_APP_NAME].units) == 1
             and len(status.apps[APPLICATION_APP_NAME].units) == 1
-            and jubilant.all_blocked(status, S3_APP_NAME)
-            and jubilant.all_waiting(status, APPLICATION_APP_NAME)
+            and all(
+                unit.workload_status.current == "blocked"
+                for unit in status.apps[S3_APP_NAME].units.values()
+            )
+            and all(
+                unit.workload_status.current == "waiting"
+                for unit in status.apps[APPLICATION_APP_NAME].units.values()
+            )
         ),
         error=jubilant.any_error,
-        timeout=1200,
+        timeout=1000,
     )
 
     status = juju.status()
