@@ -53,11 +53,11 @@ backends:
       charmcraftcache pack -v
     restore-each: |
       cd "$SPREAD_PATH"
-      # Revert python-libjuju version override
+      # Revert jubilant-backports override
       git restore pyproject.toml poetry.lock
 
       # Use instead of `concierge restore` to save time between tests
-      # For example, with microk8s, using `concierge restore` takes twice as long as this (e.g. 6
+      # For example, with k8s, using `concierge restore` takes twice as long as this (e.g. 6
       # min instead of 3 min between every spread job)
       juju destroy-model --force --no-wait --destroy-storage --no-prompt testing
       juju kill-controller --no-prompt "$CONTROLLER_NAME"
@@ -104,13 +104,13 @@ kill-timeout: 3h
 environment:
   PATH: $PATH:$(pipx environment --value PIPX_BIN_DIR)
   CONCIERGE_JUJU_CHANNEL/juju36_lxd: 3.6/stable
-  CONCIERGE_JUJU_CHANNEL/juju36_microk8s: 3.6/stable
+  CONCIERGE_JUJU_CHANNEL/juju36_k8s: 3.6/stable
   CONCIERGE_JUJU_CHANNEL/juju29_lxd: 2.9/stable
-  CONCIERGE_JUJU_CHANNEL/juju29_microk8s: 2.9/stable
+  CONCIERGE_JUJU_CHANNEL/juju29_k8s: 2.9/stable
   CONTROLLER_NAME/juju36_lxd: concierge-lxd
-  CONTROLLER_NAME/juju36_microk8s: concierge-microk8s
+  CONTROLLER_NAME/juju36_k8s: concierge-k8s
   CONTROLLER_NAME/juju29_lxd: concierge-lxd
-  CONTROLLER_NAME/juju29_microk8s: concierge-microk8s
+  CONTROLLER_NAME/juju29_k8s: concierge-k8s
 prepare: |
   snap refresh --hold
   chown -R root:root "$SPREAD_PATH"
@@ -125,9 +125,10 @@ prepare-each: |
   cd "$SPREAD_PATH"
   if [[ $SPREAD_VARIANT == *"juju29"* ]]
   then
-    # Each version of python-libjuju is only compatible with one major Juju version
-    # Override python-libjuju version pinned in poetry.lock
-    poetry add --lock --group integration juju@^2
+    # jubilant only supports Juju 3.0 and above. Replace it with jubilant-backports (a drop-in
+    # replacement that supports Juju 2.9) in pyproject.toml and poetry.lock.
+    poetry remove --lock --group integration jubilant
+    poetry add --lock --group integration jubilant-backports
   fi
   # `concierge prepare` needs to be run for each spread job in case Juju version changed
   concierge prepare --trace

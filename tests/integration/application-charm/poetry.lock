@@ -17,14 +17,14 @@ typing-extensions = ">=4.5.0"
 
 [[package]]
 name = "ops"
-version = "3.9.0"
+version = "3.10.1"
 description = "The Python library behind great charms"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "ops-3.9.0-py3-none-any.whl", hash = "sha256:2dc7a77edae408886ccd348be590df0e03589dfe5e3e115e238d5746850eed0c"},
-    {file = "ops-3.9.0.tar.gz", hash = "sha256:f8fd7fa05359e9fc057663b1a652602f5803db0b37e1bbfe9b63971c54e4b3b3"},
+    {file = "ops-3.10.1-py3-none-any.whl", hash = "sha256:0897469b92555ca5aae479559e125fe2dea78c2b091e0c05e2341c7875695ac9"},
+    {file = "ops-3.10.1.tar.gz", hash = "sha256:47b115808a07b947c7c371fab5dd2d0f55b173a294c66130a550925e9c36b93b"},
 ]
 
 [package.dependencies]
@@ -33,8 +33,8 @@ pyyaml = "==6.*"
 websocket-client = "==1.*"
 
 [package.extras]
-testing = ["ops-scenario (==8.9.0)"]
-tracing = ["ops-tracing (==3.9.0)"]
+testing = ["ops-scenario (==8.10.1)"]
+tracing = ["ops-tracing (==3.10.1)"]
 
 [[package]]
 name = "pyyaml"
@@ -151,4 +151,4 @@ test = ["pytest", "websockets"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.10"
-content-hash = "ddd572f94519abf08b3df1e68466d38f5731bb51f56195b0dd6e10615b66ecbb"
+content-hash = "7be2bbb711be3430ab3fdd47daee2d4a11ceb0b184a0fb810c735bb74c8c00a5"

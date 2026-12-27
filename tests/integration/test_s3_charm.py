@@ -1,7 +1,5 @@
-#!/usr/bin/env python3
 # Copyright 2022 Canonical Ltd.
 # See LICENSE file for licensing details.
-import asyncio
 import base64
 import json
 import logging
@@ -9,9 +7,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from pytest_operator.plugin import OpsTest
 
-from . import architecture
+try:
+    import jubilant
+except ImportError:
+    import jubilant_backports as jubilant
+
 from .helpers import (
     fetch_action_get_connection_info,
     fetch_action_sync_s3_credentials,
@@ -37,96 +38,74 @@ FIRST_RELATION = "first-s3-credentials"
 SECOND_RELATION = "second-s3-credentials"
 
 
-@pytest.mark.group(1)
-@pytest.mark.abort_on_fail
-@pytest.mark.skip_if_deployed
-async def test_build_and_deploy(ops_test: OpsTest):
+def test_build_and_deploy(juju: jubilant.Juju, charm: str, application_charm: str):
     """Build the charm and deploy 1 units for provider and requirer charm."""
-    # Build and deploy charm from local source folder
-    s3_charm = f"./s3-integrator_ubuntu@22.04-{architecture.architecture}.charm"
-    app_charm = f"./tests/integration/application-charm/application_ubuntu@22.04-{architecture.architecture}.charm"
+    juju.deploy(charm, app=S3_APP_NAME, num_units=1)
+    juju.deploy(application_charm, app=APPLICATION_APP_NAME, num_units=1)
 
-    await asyncio.gather(
-        ops_test.model.deploy(s3_charm, application_name=S3_APP_NAME, num_units=1),
-        ops_test.model.deploy(app_charm, application_name=APPLICATION_APP_NAME, num_units=1),
+    juju.wait(
+        lambda status: (
+            len(status.apps[S3_APP_NAME].units) == 1
+            and len(status.apps[APPLICATION_APP_NAME].units) == 1
+            and all(
+                unit.workload_status.current == "blocked"
+                for unit in status.apps[S3_APP_NAME].units.values()
+            )
+            and all(
+                unit.workload_status.current == "waiting"
+                for unit in status.apps[APPLICATION_APP_NAME].units.values()
+            )
+        ),
+        error=jubilant.any_error,
+        timeout=1000,
     )
-    # Reduce the update_status frequency until the cluster is deployed
-    async with ops_test.fast_forward():
-        await ops_test.model.block_until(
-            lambda: len(ops_test.model.applications[S3_APP_NAME].units) == 1
-        )
 
-        await ops_test.model.block_until(
-            lambda: len(ops_test.model.applications[APPLICATION_APP_NAME].units) == 1
-        )
-        await asyncio.gather(
-            ops_test.model.wait_for_idle(
-                apps=[S3_APP_NAME],
-                status="blocked",
-                timeout=1000,
-            ),
-            ops_test.model.wait_for_idle(
-                apps=[APPLICATION_APP_NAME],
-                status="waiting",
-                raise_on_blocked=True,
-                timeout=1000,
-            ),
-        )
+    status = juju.status()
+    assert len(status.apps[S3_APP_NAME].units) == 1
+    for unit in status.apps[S3_APP_NAME].units.values():
+        assert unit.workload_status.current == "blocked"
 
-    assert len(ops_test.model.applications[S3_APP_NAME].units) == 1
-
-    for unit in ops_test.model.applications[S3_APP_NAME].units:
-        assert unit.workload_status == "blocked"
-
-    assert len(ops_test.model.applications[APPLICATION_APP_NAME].units) == 1
+    assert len(status.apps[APPLICATION_APP_NAME].units) == 1
 
 
-@pytest.mark.group(1)
-@pytest.mark.abort_on_fail
-async def test_sync_credential_action(ops_test: OpsTest):
+def test_sync_credential_action(juju: jubilant.Juju):
     """Tests the correct output of actions."""
-    s3_integrator_unit = ops_test.model.applications[S3_APP_NAME].units[0]
-    action = await s3_integrator_unit.run_action(action_name="get-s3-credentials")
-    result = await action.wait()
-    assert result.status == "failed"
+    s3_integrator_unit = f"{S3_APP_NAME}/0"
+    with pytest.raises(jubilant.TaskError):
+        juju.run(s3_integrator_unit, "get-s3-credentials")
 
     access_key = "test-access-key"
     secret_key = "test-secret-key"
 
-    action_result = await fetch_action_sync_s3_credentials(
-        s3_integrator_unit, access_key=access_key, secret_key=secret_key
+    action_result = fetch_action_sync_s3_credentials(
+        juju, s3_integrator_unit, access_key=access_key, secret_key=secret_key
     )
 
-    # test the correct status of the charm
-    async with ops_test.fast_forward():
-        await ops_test.model.wait_for_idle(apps=[S3_APP_NAME], status="active")
+    juju.wait(lambda status: jubilant.all_active(status, S3_APP_NAME))
 
     assert action_result["ok"] == "Credentials successfully updated."
 
-    connection_info = await fetch_action_get_connection_info(s3_integrator_unit)
+    connection_info = fetch_action_get_connection_info(juju, s3_integrator_unit)
     assert connection_info["access-key"] == "************"
     assert connection_info["secret-key"] == "************"
 
     # checks for another update of of the credentials
     updated_secret_key = "new-test-secret-key"
-    action_result = await fetch_action_sync_s3_credentials(
-        s3_integrator_unit, access_key=access_key, secret_key=updated_secret_key
+    action_result = fetch_action_sync_s3_credentials(
+        juju, s3_integrator_unit, access_key=access_key, secret_key=updated_secret_key
     )
 
-    async with ops_test.fast_forward():
-        await ops_test.model.wait_for_idle(apps=[S3_APP_NAME], status="active")
+    juju.wait(lambda status: jubilant.all_active(status, S3_APP_NAME))
 
     # check that secret key has been updated
     assert action_result["ok"] == "Credentials successfully updated."
 
-    connection_info = await fetch_action_get_connection_info(s3_integrator_unit)
+    connection_info = fetch_action_get_connection_info(juju, s3_integrator_unit)
     assert connection_info["access-key"] == "************"
     assert connection_info["secret-key"] == "************"
 
 
-@pytest.mark.group(1)
-@pytest.mark.abort_on_fail
-async def test_config_options(ops_test: OpsTest):
+def test_config_options(juju: jubilant.Juju):
     """Tests the correct handling of configuration parameters."""
     # test tls-ca-chain
     ca_chain = get_certificate_from_file("tests/ca_chain.pem")
@@ -142,14 +121,13 @@ async def test_config_options(ops_test: OpsTest):
         "experimental-delete-older-than-days": "7",
     }
     # apply new configuration options
-    await ops_test.model.applications[S3_APP_NAME].set_config(configuration_parameters)
+    juju.config(S3_APP_NAME, configuration_parameters)
     # wait for active status
-    await ops_test.model.wait_for_idle(apps=[S3_APP_NAME], status="active")
+    juju.wait(lambda status: jubilant.all_active(status, S3_APP_NAME))
     # test the returns
-    s3_integrator_unit = ops_test.model.applications[S3_APP_NAME].units[0]
-    action = await s3_integrator_unit.run_action(action_name="get-s3-connection-info")
-    action_result = await action.wait()
-    configured_options = action_result.results
+    s3_integrator_unit = f"{S3_APP_NAME}/0"
+    task = juju.run(s3_integrator_unit, "get-s3-connection-info")
+    configured_options = task.results
     # test the correctness of the configuration fields
     assert configured_options["storage-class"] == "cinder"
     assert configured_options["s3-api-version"] == "1.0"
@@ -161,25 +139,23 @@ async def test_config_options(ops_test: OpsTest):
     assert configured_options["endpoint"] == "s3.amazonaws.com"
 
 
-@pytest.mark.group(1)
-@pytest.mark.abort_on_fail
-async def test_relation_creation(ops_test: OpsTest):
+def test_relation_creation(juju: jubilant.Juju):
     """Relate charms and wait for the expected changes in status."""
-    await ops_test.model.add_relation(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{FIRST_RELATION}")
+    juju.integrate(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{FIRST_RELATION}")
 
-    async with ops_test.fast_forward():
-        await ops_test.model.block_until(
-            lambda: is_relation_joined(ops_test, FIRST_RELATION, FIRST_RELATION) is True
+    juju.wait(
+        lambda status: (
+            is_relation_joined(juju, FIRST_RELATION, FIRST_RELATION)
+            and jubilant.all_active(status, *APPS)
         )
-
-        await ops_test.model.wait_for_idle(apps=APPS, status="active")
-    await ops_test.model.wait_for_idle(apps=APPS, status="active")
+    )
+    juju.wait(lambda status: jubilant.all_active(status, *APPS))
     # test the content of the relation data bag
 
-    relation_data = await get_relation_data(ops_test, APPLICATION_APP_NAME, FIRST_RELATION)
-    application_data = await get_application_data(ops_test, APPLICATION_APP_NAME, FIRST_RELATION)
+    relation_data = get_relation_data(juju, APPLICATION_APP_NAME, FIRST_RELATION)
+    application_data = get_application_data(juju, APPLICATION_APP_NAME, FIRST_RELATION)
     # check if the different parameters correspond to expected ones.
-    relation_id = relation_data[0]["relation-id"]
+    relation_id = relation_data[0].get("relation-id")
     # check correctness for some fields
     assert "access-key" in application_data
     assert "secret-key" in application_data
@@ -198,24 +174,25 @@ async def test_relation_creation(ops_test: OpsTest):
     # update bucket name and check if the change is propagated in the relation databag
     new_bucket_name = "new-bucket-name"
     params = {"bucket": new_bucket_name}
-    await ops_test.model.applications[S3_APP_NAME].set_config(params)
+    juju.config(S3_APP_NAME, params)
     # wait for active status
-    await ops_test.model.wait_for_idle(apps=[S3_APP_NAME], status="active")
-    application_data = await get_application_data(ops_test, APPLICATION_APP_NAME, FIRST_RELATION)
+    juju.wait(lambda status: jubilant.all_active(status, S3_APP_NAME))
+    application_data = get_application_data(juju, APPLICATION_APP_NAME, FIRST_RELATION)
     # check bucket name
     assert application_data["bucket"] == new_bucket_name
 
     # check that bucket name set in the requirer application is correct
-    await ops_test.model.add_relation(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{SECOND_RELATION}")
+    juju.integrate(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{SECOND_RELATION}")
     # wait for relation joined
-    async with ops_test.fast_forward():
-        await ops_test.model.block_until(
-            lambda: is_relation_joined(ops_test, SECOND_RELATION, SECOND_RELATION) is True
+    juju.wait(
+        lambda status: (
+            is_relation_joined(juju, SECOND_RELATION, SECOND_RELATION)
+            and jubilant.all_active(status, *APPS)
         )
-        await ops_test.model.wait_for_idle(apps=APPS, status="active")
+    )
 
     # read data of the second relation
-    application_data = await get_application_data(ops_test, APPLICATION_APP_NAME, SECOND_RELATION)
+    application_data = get_application_data(juju, APPLICATION_APP_NAME, SECOND_RELATION)
     assert "access-key" in application_data
     assert "secret-key" in application_data
     assert "bucket" in application_data
@@ -232,29 +209,18 @@ async def test_relation_creation(ops_test: OpsTest):
     assert application_data["path"] == "/test/path_1/"
 
 
-@pytest.mark.group(1)
-async def test_relation_broken(ops_test: OpsTest):
+def test_relation_broken(juju: jubilant.Juju):
     """Remove relation and wait for the expected changes in status."""
     # Remove relations
-    await ops_test.model.applications[S3_APP_NAME].remove_relation(
-        f"{APPLICATION_APP_NAME}:{FIRST_RELATION}", S3_APP_NAME
-    )
-    await ops_test.model.block_until(
-        lambda: is_relation_broken(ops_test, FIRST_RELATION, FIRST_RELATION) is True
-    )
-    await ops_test.model.applications[S3_APP_NAME].remove_relation(
-        f"{APPLICATION_APP_NAME}:{SECOND_RELATION}", S3_APP_NAME
-    )
-    await ops_test.model.block_until(
-        lambda: is_relation_broken(ops_test, SECOND_RELATION, SECOND_RELATION) is True
-    )
+    juju.remove_relation(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{FIRST_RELATION}")
+    juju.wait(lambda status: is_relation_broken(juju, FIRST_RELATION, FIRST_RELATION))
+    juju.remove_relation(S3_APP_NAME, f"{APPLICATION_APP_NAME}:{SECOND_RELATION}")
+    juju.wait(lambda status: is_relation_broken(juju, SECOND_RELATION, SECOND_RELATION))
     # test correct application status
-    async with ops_test.fast_forward():
-        await asyncio.gather(
-            ops_test.model.wait_for_idle(
-                apps=[S3_APP_NAME], status="active", raise_on_blocked=True
-            ),
-            ops_test.model.wait_for_idle(
-                apps=[APPLICATION_APP_NAME], status="waiting", raise_on_blocked=True
-            ),
-        )
+    juju.wait(
+        lambda status: (
+            jubilant.all_active(status, S3_APP_NAME)
+            and jubilant.all_waiting(status, APPLICATION_APP_NAME)
+        ),
+        error=jubilant.any_error,
+    )
