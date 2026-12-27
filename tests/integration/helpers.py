@@ -1,5 +1,6 @@
 # Copyright 2022 Canonical Ltd.
 # See LICENSE file for licensing details.
+import json
 import logging
 from typing import Dict, Optional
 
@@ -123,11 +124,17 @@ def get_relation_data(
     ]
     assert len(units_ids) > 0
     unit_name = f"{application_name}/{units_ids[0]}"
-    unit_info = juju.show_unit(unit_name)
-    if not unit_info.relation_info:
+    # Use juju.cli directly since show_unit is not available in jubilant-backports.
+    stdout = juju.cli("show-unit", unit_name, "--format=json")
+    unit_info = json.loads(stdout)
+    if unit_name not in unit_info:
+        raise ValueError(f"no unit info could be grabbed for {unit_name}")
+    unit_data = unit_info[unit_name]
+    relation_info = unit_data.get("relation-info", [])
+    if not relation_info:
         raise ValueError(f"no unit info could be grabbed for {unit_name}")
     # Filter the data based on the relation name.
-    relation_data = [v for v in unit_info.relation_info if v.endpoint == relation_name]
+    relation_data = [v for v in relation_info if v.get("endpoint") == relation_name]
     if len(relation_data) == 0:
         raise ValueError(
             f"no relation data could be grabbed on relation with endpoint {relation_name}"
@@ -151,7 +158,7 @@ def get_application_data(
         a dictionary that contains the application-data
     """
     relation_data = get_relation_data(juju, application_name, relation_name)
-    application_data = relation_data[0].app_data
+    application_data = relation_data[0].get("application-data", {})
     return application_data
 
 

@@ -149,7 +149,7 @@ def test_relation_creation(juju: jubilant.Juju):
     relation_data = get_relation_data(juju, APPLICATION_APP_NAME, FIRST_RELATION)
     application_data = get_application_data(juju, APPLICATION_APP_NAME, FIRST_RELATION)
     # check if the different parameters correspond to expected ones.
-    relation_id = relation_data[0].relation_id
+    relation_id = relation_data[0].get("relation-id")
     # check correctness for some fields
     assert "access-key" in application_data
     assert "secret-key" in application_data
