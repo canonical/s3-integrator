@@ -97,7 +97,9 @@ def run_command_on_unit(juju: jubilant.Juju, unit: str, command: str) -> Optiona
         command execution output or none if the command produces no output.
     """
     task = juju.exec(command, unit=unit)
-    assert task.return_code == 0, f"{command} failed ({task.return_code}): {task.stderr or task.stdout}"
+    assert task.return_code == 0, (
+        f"{command} failed ({task.return_code}): {task.stderr or task.stdout}"
+    )
     return task.stdout
 
 
@@ -117,8 +119,7 @@ def get_relation_data(
     """
     status = juju.status()
     units_ids = [
-        unit_name.split("/")[1]
-        for unit_name in status.apps[application_name].units.keys()
+        unit_name.split("/")[1] for unit_name in status.apps[application_name].units.keys()
     ]
     assert len(units_ids) > 0
     unit_name = f"{application_name}/{units_ids[0]}"

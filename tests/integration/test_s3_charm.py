@@ -5,7 +5,6 @@ import json
 import logging
 from pathlib import Path
 
-import pytest
 import yaml
 
 try:
@@ -13,7 +12,6 @@ try:
 except ImportError:
     import jubilant_backports as jubilant
 
-from . import architecture
 from .helpers import (
     fetch_action_get_connection_info,
     fetch_action_sync_s3_credentials,
