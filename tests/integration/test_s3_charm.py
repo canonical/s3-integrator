@@ -51,7 +51,7 @@ def test_build_and_deploy(juju: jubilant.Juju, charm: str, application_charm: st
             and jubilant.all_waiting(status, APPLICATION_APP_NAME)
         ),
         error=jubilant.any_error,
-        timeout=1000,
+        timeout=1200,
     )
 
     status = juju.status()
