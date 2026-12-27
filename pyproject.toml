@@ -44,11 +44,7 @@ show_missing = true
 minversion = "6.0"
 log_cli_level = "INFO"
 markers = ["unstable"]
-
-# Formatting tools configuration
-[tool.black]
-line-length = 99
-target-version = ["py310"]
+addopts = "--exitfirst"
 
 # Linting tools configuration
 [tool.ruff]
