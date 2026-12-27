@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 
+import pytest
 import yaml
 
 try:
@@ -64,8 +65,8 @@ def test_build_and_deploy(juju: jubilant.Juju, charm: str, application_charm: st
 def test_sync_credential_action(juju: jubilant.Juju):
     """Tests the correct output of actions."""
     s3_integrator_unit = f"{S3_APP_NAME}/0"
-    task = juju.run(s3_integrator_unit, "get-s3-credentials")
-    assert task.status == "failed"
+    with pytest.raises(jubilant.TaskError):
+        juju.run(s3_integrator_unit, "get-s3-credentials")
 
     access_key = "test-access-key"
     secret_key = "test-secret-key"
