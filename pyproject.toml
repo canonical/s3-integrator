@@ -31,8 +31,7 @@ parameterized = "^0.9.0"
 
 [tool.poetry.group.integration.dependencies]
 pytest = "^9.1.1"
-pytest-operator = "^0.43.2"
-juju = "^3.5.2.0"
+jubilant = "^1.16.0"
 
 # Testing tools configuration
 [tool.coverage.run]
@@ -44,7 +43,6 @@ show_missing = true
 [tool.pytest.ini_options]
 minversion = "6.0"
 log_cli_level = "INFO"
-asyncio_mode = "auto"
 markers = ["unstable"]
 
 # Formatting tools configuration
